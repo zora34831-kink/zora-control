@@ -6,9 +6,9 @@ import android.os.Bundle
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.FrameLayout
 import androidx.appcompat.app.AppCompatActivity
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
@@ -16,6 +16,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import java.util.concurrent.Executor
 
 class AgentActivity : AppCompatActivity() {
     private lateinit var previewView: PreviewView
@@ -23,6 +24,8 @@ class AgentActivity : AppCompatActivity() {
     private var lensFacing = CameraSelector.LENS_FACING_BACK
     private var cameraProvider: ProcessCameraProvider? = null
     private var streamingPreview = false
+    private var cameraRequestInProgress = false
+    private val mainExecutor: Executor by lazy { ContextCompat.getMainExecutor(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,11 +76,7 @@ class AgentActivity : AppCompatActivity() {
         root.addView(stop)
         setContentView(root)
 
-        start.setOnClickListener {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
-                == PackageManager.PERMISSION_GRANTED) startCamera()
-            else ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), 41)
-        }
+        start.setOnClickListener { requestCameraPermissionAndStart() }
         switch.setOnClickListener {
             if (streamingPreview) {
                 lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK)
@@ -98,45 +97,99 @@ class AgentActivity : AppCompatActivity() {
         layoutParams = p
     }
 
+    private fun requestCameraPermissionAndStart() {
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+            == PackageManager.PERMISSION_GRANTED) {
+            startCamera()
+        } else {
+            ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.CAMERA), REQUEST_CAMERA)
+        }
+    }
+
     private fun startCamera() {
-        val future = ProcessCameraProvider.getInstance(this)
-        future.addListener({
-            cameraProvider = future.get()
-            val preview = Preview.Builder().build().also {
-                it.surfaceProvider = previewView.surfaceProvider
-            }
-            val selector = CameraSelector.Builder().requireLensFacing(lensFacing).build()
-            try {
-                cameraProvider?.unbindAll()
-                cameraProvider?.bindToLifecycle(this, selector, preview)
-                streamingPreview = true
-                status.text = if (lensFacing == CameraSelector.LENS_FACING_FRONT)
-                    "KAMERA DEPAN AKTIF • PREVIEW LOKAL" else "KAMERA BELAKANG AKTIF • PREVIEW LOKAL"
-            } catch (_: Exception) {
-                status.text = "KAMERA TIDAK TERSEDIA"
-                streamingPreview = false
-            }
-        }, ContextCompat.getMainExecutor(this))
+        if (isFinishing || isDestroyed || cameraRequestInProgress) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+            != PackageManager.PERMISSION_GRANTED) {
+            status.text = "IZIN KAMERA DIPERLUKAN"
+            return
+        }
+
+        cameraRequestInProgress = true
+        status.text = "MENYIAPKAN KAMERA…"
+        try {
+            val future = ProcessCameraProvider.getInstance(applicationContext)
+            future.addListener({
+                cameraRequestInProgress = false
+                if (isFinishing || isDestroyed) return@addListener
+                try {
+                    val provider = future.get()
+                    cameraProvider = provider
+                    val preview = Preview.Builder().build().also {
+                        it.surfaceProvider = previewView.surfaceProvider
+                    }
+                    val selector = CameraSelector.Builder()
+                        .requireLensFacing(lensFacing)
+                        .build()
+                    provider.unbindAll()
+                    provider.bindToLifecycle(this, selector, preview)
+                    streamingPreview = true
+                    status.text = if (lensFacing == CameraSelector.LENS_FACING_FRONT)
+                        "KAMERA DEPAN AKTIF • PREVIEW LOKAL"
+                    else "KAMERA BELAKANG AKTIF • PREVIEW LOKAL"
+                } catch (error: Exception) {
+                    streamingPreview = false
+                    status.text = "KAMERA GAGAL DIBUKA"
+                    android.util.Log.e(TAG, "Camera start failed", error)
+                }
+            }, mainExecutor)
+        } catch (error: Exception) {
+            cameraRequestInProgress = false
+            streamingPreview = false
+            status.text = "KAMERA TIDAK TERSEDIA"
+            android.util.Log.e(TAG, "Camera provider unavailable", error)
+        }
     }
 
     private fun stopCamera() {
-        cameraProvider?.unbindAll()
+        cameraRequestInProgress = false
+        try {
+            cameraProvider?.unbindAll()
+        } catch (error: Exception) {
+            android.util.Log.w(TAG, "Camera stop warning", error)
+        }
         streamingPreview = false
-        status.text = "KAMERA NONAKTIF"
-        previewView.visibility = View.VISIBLE
+        if (::status.isInitialized) status.text = "KAMERA NONAKTIF"
+        if (::previewView.isInitialized) previewView.visibility = View.VISIBLE
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 41 && grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
-            startCamera()
-        } else {
-            status.text = "IZIN KAMERA DITOLAK"
+        if (requestCode == REQUEST_CAMERA) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                startCamera()
+            } else {
+                status.text = "IZIN KAMERA DITOLAK"
+            }
         }
     }
 
     override fun onStop() {
-        super.onStop()
         stopCamera()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        stopCamera()
+        cameraProvider = null
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val REQUEST_CAMERA = 41
+        private const val TAG = "ZoraAgent"
     }
 }
