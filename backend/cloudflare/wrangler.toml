@@ -1,0 +1,11 @@
+name = "zora-control-pairing"
+main = "src/worker.js"
+compatibility_date = "2026-12-03"
+
+[[durable_objects.bindings]]
+name = "PAIR_ROOMS"
+class_name = "PairRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PairRoom"]
