@@ -1,4 +1,4 @@
-name: ZORA CONTROL APK
+name: ZORA CONTROL + AGENT APKs
 
 on:
   push:
@@ -26,12 +26,19 @@ jobs:
         with:
           gradle-version: '8.13'
 
-      - name: Build debug APK
-        run: gradle :app:assembleDebug
+      - name: Build both debug APKs
+        run: gradle :app:assembleDebug :agent:assembleDebug
 
-      - name: Upload APK
+      - name: Upload ZORA CONTROL APK
         uses: actions/upload-artifact@v4
         with:
           name: ZORA-CONTROL-APK
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Upload ZORA AGENT APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ZORA-AGENT-APK
+          path: agent/build/outputs/apk/debug/agent-debug.apk
           if-no-files-found: error
