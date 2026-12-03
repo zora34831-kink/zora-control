@@ -53,7 +53,7 @@ export class PairRoom {
 
   async fetch(request) {
     const path = new URL(request.url).pathname;
-    const body = await readBody(request);
+    const body = path === "/init" ? {} : await readBody(request);
     if (!body) return json({ error: "invalid_json" }, 400);
     const now = Date.now();
     let data = await this.state.storage.get("room") || {};
