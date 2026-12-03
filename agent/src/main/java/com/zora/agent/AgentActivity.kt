@@ -25,7 +25,7 @@ class AgentActivity : AppCompatActivity() {
     private var cameraProvider: ProcessCameraProvider? = null
     private var streamingPreview = false
     private var cameraRequestInProgress = false
-    private val mainExecutor: Executor by lazy { ContextCompat.getMainExecutor(this) }
+    private val cameraMainExecutor: Executor by lazy { ContextCompat.getMainExecutor(this) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -141,7 +141,7 @@ class AgentActivity : AppCompatActivity() {
                     status.text = "KAMERA GAGAL DIBUKA"
                     android.util.Log.e(TAG, "Camera start failed", error)
                 }
-            }, mainExecutor)
+            }, cameraMainExecutor)
         } catch (error: Exception) {
             cameraRequestInProgress = false
             streamingPreview = false
